@@ -13,11 +13,13 @@ def build_queries(cfg: dict) -> list[str]:
     phrases = cfg.get("search_phrases", [])
     per = max(1, int(cfg.get("phrases_per_query", 5)))
     chunks = [phrases[i:i + per] for i in range(0, len(phrases), per)]
+    context = " OR ".join(f'"{w}"' if " " in w else w for w in cfg.get("search_context_words", []))
+    suffix = f" ({context})" if context else ""
     queries = []
     for site in cfg.get("search_sites", []):
         for chunk in chunks:
             ors = " OR ".join(f'"{p}"' for p in chunk)
-            queries.append(f"site:{site} ({ors})")
+            queries.append(f"site:{site} ({ors}){suffix}")
     return queries
 
 

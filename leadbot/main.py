@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+from collections import Counter
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -37,7 +38,7 @@ def collect(cfg: dict) -> list[Lead]:
 
 
 def filter_leads(raw: list[Lead], clf: Classifier, seen: SeenStore | None = None) -> list[Lead]:
-    out, keys = [], set()
+    out, keys, dropped = [], set(), Counter()
     for lead in raw:
         if not lead.url and not lead.text:
             continue
@@ -46,11 +47,14 @@ def filter_leads(raw: list[Lead], clf: Classifier, seen: SeenStore | None = None
             continue
         v = clf.classify(f"{lead.title} {lead.text}", trusted_match=lead.trusted_match)
         if not v.is_lead:
+            dropped[v.reasons[0].split(":")[0]] += 1
             log.debug("drop %s %s", lead.url, v.reasons)
             continue
         lead.score, lead.event_type, lead.reasons = v.score, v.event_type, v.reasons
         keys.add(k)
         out.append(lead)
+    if dropped:
+        log.info("filtered out: %s", dict(dropped))
     out.sort(key=lambda l: (-l.score, l.platform not in ("facebook", "instagram")))
     return out
 

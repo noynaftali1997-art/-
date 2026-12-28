@@ -5,6 +5,9 @@ Rules (all configurable in config.yaml -> classifier):
     ``max_distance`` words of a "photographer" word (צלם / צלמת / photographer ...)
   * any job-hunting / hiring phrase disqualifies the text
   * any self-promotion phrase (photographers advertising) disqualifies the text
+  * ``require_intent``: a search-engine match alone is not enough
+  * ``business_only``: keep business events, plus unspecified events with no
+    private-event word (lower score); drop everything else
 """
 from __future__ import annotations
 
@@ -66,6 +69,11 @@ class Classifier:
         self.min_score = int(cfg.get("min_score", 1))
         self.job_rx = [(p, _phrase_regex(p)) for p in cfg.get("job_exclusions", [])]
         self.promo_rx = [(p, _phrase_regex(p)) for p in cfg.get("promo_exclusions", [])]
+        self.require_intent = bool(cfg.get("require_intent", False))
+        self.business_only = bool(cfg.get("business_only", False))
+        self.business_rx = [(p, _phrase_regex(p)) for p in cfg.get("business_words", [])]
+        self.general_rx = [(p, _phrase_regex(p)) for p in cfg.get("general_event_words", [])]
+        self.private_rx = [(p, _phrase_regex(p)) for p in cfg.get("private_words", [])]
         self.events = {
             name: [_phrase_regex(k) for k in kws]
             for name, kws in (cfg.get("event_types") or {}).items()
@@ -102,11 +110,21 @@ class Classifier:
             reasons.append("intent+photographer")
             if any(i < j for i, j in pairs):
                 score += 1  # "מחפשת צלם" is a stronger signal than "צלם מומלץ"
-        elif trusted_match and photo_idx:
+        elif trusted_match and photo_idx and not self.require_intent:
             score += 1
             reasons.append("search-phrase")
         else:
             return Verdict(False, reasons=["no-intent"])
+
+        if self.business_only:
+            hit = self._first_hit(norm, self.business_rx)
+            if hit:
+                score += 2
+                reasons.append(f"business:{hit}")
+            elif self._first_hit(norm, self.private_rx):
+                return Verdict(False, reasons=["private-event"])
+            elif not self._first_hit(norm, self.general_rx):
+                return Verdict(False, reasons=["not-business"])
 
         event = ""
         for name, rxs in self.events.items():
